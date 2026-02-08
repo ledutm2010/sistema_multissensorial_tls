@@ -1,0 +1,6 @@
+#include <stdio.h>
+#include "headers/tls_client.h"
+
+/*void tls_connect(const char *host, uint16_t port) {
+    printf("[TLS] Conectando em %s:%d\n", host, port);
+}*/

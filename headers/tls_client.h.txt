@@ -1,0 +1,8 @@
+#ifndef TLS_CLIENT_H
+#define TLS_CLIENT_H
+
+#include <stdint.h>
+
+//void tls_connect(const char *host, uint16_t port);
+
+#endif

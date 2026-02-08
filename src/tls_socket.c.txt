@@ -1,0 +1,137 @@
+#include <string.h>
+#include <stdio.h>
+
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netdb.h>
+#include <unistd.h>
+
+#include "lwip/sockets.h"
+
+#include <mbedtls/ssl.h>
+#include <mbedtls/ctr_drbg.h>
+#include <mbedtls/entropy.h>
+#include <mbedtls/x509_crt.h>
+#include <mbedtls/error.h>
+
+#include "headers/tls_socket.h"
+#include "headers/certificates.h"
+
+static mbedtls_ssl_context ssl;
+static mbedtls_ssl_config conf;
+static mbedtls_x509_crt cacert;
+static mbedtls_entropy_context entropy;
+static mbedtls_ctr_drbg_context ctr_drbg;
+
+static int sock = -1;
+
+/* ===== callbacks para mbedTLS ===== */
+
+static int net_send(void *ctx, const unsigned char *buf, size_t len) {
+    int s = (int)(intptr_t) ctx;
+    return lwip_send(s, buf, len, 0);
+}
+
+static int net_recv(void *ctx, unsigned char *buf, size_t len) {
+    int s = (int)(intptr_t) ctx;
+    return lwip_recv(s, buf, len, 0);
+}
+
+/* ===== conexão TLS ===== */
+
+int tls_connect(const char *host, int port) {
+    struct sockaddr_in addr;
+    struct hostent *he;
+    int ret;
+
+    he = lwip_gethostbyname(host);
+    if (!he) {
+        printf("DNS falhou\n");
+        return -1;
+    }
+
+    sock = lwip_socket(AF_INET, SOCK_STREAM, 0);
+    if (sock < 0) {
+        printf("socket falhou\n");
+        return -2;
+    }
+
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    memcpy(&addr.sin_addr, he->h_addr_list[0], he->h_length);
+
+    if (lwip_connect(sock, (struct sockaddr *)&addr, sizeof(addr)) != 0) {
+        printf("connect falhou\n");
+        lwip_close(sock);
+        return -3;
+    }
+
+    /* ===== mbedTLS ===== */
+
+    mbedtls_ssl_init(&ssl);
+    mbedtls_ssl_config_init(&conf);
+    mbedtls_x509_crt_init(&cacert);
+    mbedtls_entropy_init(&entropy);
+    mbedtls_ctr_drbg_init(&ctr_drbg);
+
+    ret = mbedtls_x509_crt_parse(
+        &cacert,
+        (const unsigned char *)ca_cert,
+        strlen(ca_cert) + 1
+    );
+    if (ret != 0) {
+        printf("Erro CA: -0x%x\n", -ret);
+        return -4;
+    }
+
+    ret = mbedtls_ctr_drbg_seed(
+        &ctr_drbg,
+        mbedtls_entropy_func,
+        &entropy,
+        NULL,
+        0
+    );
+    if (ret != 0) {
+        printf("Erro DRBG\n");
+        return -5;
+    }
+
+    mbedtls_ssl_config_defaults(
+        &conf,
+        MBEDTLS_SSL_IS_CLIENT,
+        MBEDTLS_SSL_TRANSPORT_STREAM,
+        MBEDTLS_SSL_PRESET_DEFAULT
+    );
+
+    mbedtls_ssl_conf_ca_chain(&conf, &cacert, NULL);
+    mbedtls_ssl_conf_authmode(&conf, MBEDTLS_SSL_VERIFY_REQUIRED);
+    mbedtls_ssl_conf_rng(&conf, mbedtls_ctr_drbg_random, &ctr_drbg);
+
+    mbedtls_ssl_setup(&ssl, &conf);
+    mbedtls_ssl_set_hostname(&ssl, host);
+    mbedtls_ssl_set_bio(&ssl, (void *)(intptr_t)sock, net_send, net_recv, NULL);
+
+    ret = mbedtls_ssl_handshake(&ssl);
+    if (ret != 0) {
+        printf("Handshake falhou: -0x%x\n", -ret);
+        return -6;
+    }
+
+    printf("TLS conectado com sucesso\n");
+    return 0;
+}
+
+void tls_disconnect(void) {
+    if (sock >= 0) {
+        mbedtls_ssl_close_notify(&ssl);
+        lwip_close(sock);
+        sock = -1;
+    }
+
+    mbedtls_x509_crt_free(&cacert);
+    mbedtls_ssl_free(&ssl);
+    mbedtls_ssl_config_free(&conf);
+    mbedtls_ctr_drbg_free(&ctr_drbg);
+    mbedtls_entropy_free(&entropy);
+}

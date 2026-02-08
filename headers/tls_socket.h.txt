@@ -1,0 +1,47 @@
+#ifndef TLS_SOCKET_H
+#define TLS_SOCKET_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * @brief Abre conexão TLS com o broker
+ *
+ * @param host Hostname do broker (ex: broker.emqx.io)
+ * @param port Porta TLS (ex: 8883)
+ *
+ * @return 0 em sucesso, valor negativo em erro
+ */
+int tls_connect(const char *host, int port);
+
+/**
+ * @brief Envia dados pelo canal TLS
+ *
+ * @param buf Buffer de dados
+ * @param len Tamanho
+ *
+ * @return bytes enviados ou erro (<0)
+ */
+int tls_write(const unsigned char *buf, size_t len);
+
+/**
+ * @brief Recebe dados do canal TLS
+ *
+ * @param buf Buffer de recepção
+ * @param len Tamanho máximo
+ *
+ * @return bytes recebidos ou erro (<0)
+ */
+int tls_read(unsigned char *buf, size_t len);
+
+/**
+ * @brief Encerra conexão TLS e libera recursos
+ */
+void tls_disconnect(void);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // TLS_SOCKET_H
